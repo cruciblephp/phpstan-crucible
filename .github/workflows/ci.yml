@@ -1,0 +1,78 @@
+name: CI
+
+# The gate, run somewhere that is not the author's machine: `composer check`
+# as its four steps (Pint, Rector, PHPStan max with strict and deprecation
+# rules, the suite), on every PHP the package claims and on Windows, and
+# once more with the lowest dependencies composer.json allows, so the
+# declared floor is a tested one.
+#
+# Every action is pinned to a commit SHA, never a tag: a tag can be moved,
+# a SHA cannot. The comment beside each pin records its version for humans.
+# This repository holds no secrets and `permissions` is read-only.
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gate:
+    name: 'PHP ${{ matrix.php-version }}, ${{ matrix.os }}, ${{ matrix.dependencies }} dependencies'
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        php-version: ['8.3', '8.4', '8.5']
+        os: [ubuntu-latest, windows-latest]
+        dependencies: [highest]
+        include:
+          - php-version: '8.3'
+            os: ubuntu-latest
+            dependencies: lowest
+
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240 # v2.37.2
+        with:
+          php-version: ${{ matrix.php-version }}
+          coverage: none
+          tools: composer:v2
+
+      - name: Get the composer cache directory
+        id: composer-cache
+        shell: bash
+        run: echo "dir=$(composer config cache-files-dir)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ${{ steps.composer-cache.outputs.dir }}
+          key: composer-${{ matrix.os }}-${{ matrix.php-version }}-${{ matrix.dependencies }}-${{ hashFiles('composer.json') }}
+          restore-keys: composer-${{ matrix.os }}-${{ matrix.php-version }}-${{ matrix.dependencies }}-
+
+      - name: Install the highest dependencies
+        if: matrix.dependencies == 'highest'
+        run: composer update --no-interaction --no-progress
+
+      - name: Install the lowest dependencies
+        if: matrix.dependencies == 'lowest'
+        run: composer update --no-interaction --no-progress --prefer-lowest --prefer-stable
+
+      - name: Style (composer lint)
+        run: composer lint
+
+      - name: Rector (composer refactor:check)
+        run: composer refactor:check
+
+      - name: PHPStan (composer analyse)
+        run: composer analyse
+
+      - name: The suite (composer test)
+        run: composer test

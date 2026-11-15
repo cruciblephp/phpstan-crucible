@@ -1,0 +1,90 @@
+{
+    "name": "cruciblephp/phpstan-crucible",
+    "description": "PHPStan rules for code under test: a #[\\SensitiveParameter] value never reaches a PSR-3 log, and a method no test runs is reported from Clover or Crucible coverage",
+    "type": "phpstan-extension",
+    "keywords": [
+        "phpstan",
+        "static analysis",
+        "psr-3",
+        "logging",
+        "sensitive parameter",
+        "coverage"
+    ],
+    "homepage": "https://github.com/cruciblephp/phpstan-crucible",
+    "license": "MIT",
+    "authors": [
+        {
+            "name": "Luciano Federico Pereira",
+            "role": "Author"
+        }
+    ],
+    "support": {
+        "issues": "https://github.com/cruciblephp/phpstan-crucible/issues",
+        "source": "https://github.com/cruciblephp/phpstan-crucible"
+    },
+    "config": {
+        "platform": {
+            "php": "8.3.0"
+        },
+        "optimize-autoloader": true,
+        "sort-packages": true
+    },
+    "require": {
+        "php": ">=8.3",
+        "phpstan/phpstan": "^2.3.2"
+    },
+    "autoload": {
+        "psr-4": {
+            "PHPStanCrucible\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "PHPStanCrucible\\Tests\\": "tests/"
+        },
+        "exclude-from-classmap": [
+            "tests/Rules/data/"
+        ]
+    },
+    "require-dev": {
+        "cruciblephp/crucible": "^1.2.0",
+        "laravel/pint": "^1.32",
+        "phpstan/phpstan-deprecation-rules": "^2.0.5",
+        "phpstan/phpstan-strict-rules": "^2.1.1",
+        "psr/log": "^3.0.2",
+        "rector/rector": "^2.8"
+    },
+    "extra": {
+        "phpstan": {
+            "includes": [
+                "extension.neon"
+            ]
+        }
+    },
+    "scripts": {
+        "lint": [
+            "Composer\\Config::disableProcessTimeout",
+            "pint --test --parallel --cache-file=.pint.cache"
+        ],
+        "lint:fix": [
+            "Composer\\Config::disableProcessTimeout",
+            "pint --parallel --cache-file=.pint.cache"
+        ],
+        "refactor": "rector",
+        "refactor:check": "rector --dry-run",
+        "analyse": [
+            "Composer\\Config::disableProcessTimeout",
+            "phpstan analyse --memory-limit=1G"
+        ],
+        "test": [
+            "Composer\\Config::disableProcessTimeout",
+            "crucible"
+        ],
+        "check": [
+            "@lint",
+            "@refactor:check",
+            "@analyse",
+            "@test"
+        ]
+    }
+}

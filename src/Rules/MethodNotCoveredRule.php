@@ -1,0 +1,61 @@
+<?php
+
+declare(strict_types=1);
+/*
+ * This file is part of phpstan-crucible.
+ *
+ * Copyright (c) 2026 Luciano Federico Pereira
+ * Licensed under the MIT License.
+ */
+
+namespace PHPStanCrucible\Rules;
+
+use PhpParser\Node;
+use PHPStan\Analyser\Scope;
+use PHPStan\Node\CollectedDataNode;
+use PHPStan\Rules\IdentifierRuleError;
+use PHPStan\Rules\Rule;
+use PHPStan\Rules\RuleErrorBuilder;
+use PHPStanCrucible\Collectors\MethodNotCoveredCollector;
+
+use function sprintf;
+
+/**
+ * A method with executable lines that no test covers, reported once
+ * from what MethodNotCoveredCollector found in every file.
+ *
+ * @implements Rule<CollectedDataNode>
+ */
+final class MethodNotCoveredRule implements Rule
+{
+    public function getNodeType(): string
+    {
+        return CollectedDataNode::class;
+    }
+
+    /**
+     * @return list<IdentifierRuleError>
+     */
+    public function processNode(Node $node, Scope $scope): array
+    {
+        $reported = [];
+        $errors   = [];
+
+        foreach ($node->get(MethodNotCoveredCollector::class) as $file => $methods) {
+            foreach ($methods as [$method, $line]) {
+                if (isset($reported[$file . "\0" . $method])) {
+                    continue;
+                }
+
+                $reported[$file . "\0" . $method] = true;
+                $errors[]                         = RuleErrorBuilder::message(sprintf('Method %s() is not covered by any test.', $method))
+                    ->identifier('coverage.untestedMethod')
+                    ->file($file)
+                    ->line($line)
+                    ->build();
+            }
+        }
+
+        return $errors;
+    }
+}

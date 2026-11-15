@@ -1,0 +1,34 @@
+{
+    "preset": "per",
+    "exclude": [
+        "tests/Rules/data"
+    ],
+    "rules": {
+        "declare_strict_types": true,
+        "global_namespace_import": {
+            "import_classes": true,
+            "import_constants": true,
+            "import_functions": true
+        },
+        "native_function_invocation": {
+            "include": [
+                "@all"
+            ]
+        },
+        "no_unused_imports": true,
+        "ordered_imports": {
+            "imports_order": [
+                "class",
+                "function",
+                "const"
+            ],
+            "sort_algorithm": "alpha"
+        },
+        "binary_operator_spaces": {
+            "operators": {
+                "=": "align_single_space_minimal",
+                "=>": "align_single_space_minimal"
+            }
+        }
+    }
+}

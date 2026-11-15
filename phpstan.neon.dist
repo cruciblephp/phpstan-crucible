@@ -1,0 +1,18 @@
+includes:
+    - vendor/phpstan/phpstan-strict-rules/rules.neon
+    - vendor/phpstan/phpstan-deprecation-rules/rules.neon
+    # The test runner's own extension: assertions narrow as the
+    # if-condition they stand for would.
+    - vendor/cruciblephp/crucible/phpstan/extension.neon
+
+parameters:
+    level: max
+    paths:
+        - src
+        - tests
+        - rector.php
+        - crucible.php
+    excludePaths:
+        # What the rules are run on, by the tests: its findings are the point.
+        - tests/Rules/data
+    tmpDir: .phpstan.cache

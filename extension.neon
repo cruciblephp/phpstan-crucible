@@ -1,0 +1,40 @@
+parameters:
+    crucibleCoverage:
+        # Crucible's cache directory, its coverage-lines.json, or a Clover XML file; null turns the coverage rule off.
+        path: null
+    crucibleObservedTypes:
+        # Crucible's cache directory or its observed-types.json, from `crucible --observe-types`; null turns the rule off.
+        path: null
+
+parametersSchema:
+    crucibleCoverage: structure([
+        path: schema(string(), nullable())
+    ])
+    crucibleObservedTypes: structure([
+        path: schema(string(), nullable())
+    ])
+
+rules:
+    - PHPStanCrucible\Rules\SensitiveParameterLoggedRule
+    - PHPStanCrucible\Rules\MethodNotCoveredRule
+    - PHPStanCrucible\Rules\ObservedIterableTypeRule
+
+services:
+    -
+        class: PHPStanCrucible\Collectors\MethodNotCoveredCollector
+        tags:
+            - phpstan.collector
+    -
+        class: PHPStanCrucible\Rules\SensitiveParameterVisitor
+        tags:
+            - phpstan.parser.richParserNodeVisitor
+    -
+        class: PHPStanCrucible\Coverage\CoverageSource
+        arguments:
+            path: %crucibleCoverage.path%
+            root: %currentWorkingDirectory%
+    -
+        class: PHPStanCrucible\Coverage\ObservedTypes
+        arguments:
+            path: %crucibleObservedTypes.path%
+            root: %currentWorkingDirectory%

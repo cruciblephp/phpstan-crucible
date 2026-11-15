@@ -1,0 +1,177 @@
+<?php
+
+declare(strict_types=1);
+/*
+ * This file is part of phpstan-crucible.
+ *
+ * Copyright (c) 2026 Luciano Federico Pereira
+ * Licensed under the MIT License.
+ */
+
+namespace PHPStanCrucible\Tests\Rules;
+
+use LucianoPereira\Crucible\Framework\TestCase;
+use PHPStanCrucible\Tests\PhpStan;
+
+use function copy;
+use function file_put_contents;
+use function hash_file;
+use function json_encode;
+use function mkdir;
+use function sprintf;
+use function touch;
+
+/**
+ * The real binary over one fixture, with coverage written the way
+ * Crucible and a Clover-writing runner write it: `add()` ran, `clear()`
+ * did not. Lines 13 and 18 are the two methods' bodies.
+ */
+final class MethodNotCoveredRuleTest extends TestCase
+{
+    private const string FIXTURE = 'tests/Rules/data/covered.php';
+
+    private string $scratch = '';
+
+    protected function setUp(): void
+    {
+        $this->scratch = PhpStan::scratch();
+    }
+
+    protected function tearDown(): void
+    {
+        PhpStan::remove($this->scratch);
+    }
+
+    /**
+     * A run of the real binary: two runs of one call may answer differently.
+     *
+     * @phpstan-impure
+     *
+     * @return list<string>
+     */
+    private function analyse(string $coverage, string $path = self::FIXTURE): array
+    {
+        $configuration = PhpStan::configure($this->scratch, sprintf("    crucibleCoverage:\n        path: %s\n", $coverage));
+        $messages      = [];
+
+        foreach (PhpStan::analyse($configuration, $path) as $error) {
+            $messages[] = $error['message'];
+        }
+
+        return $messages;
+    }
+
+    private function clover(): string
+    {
+        $file = $this->scratch . '/clover.xml';
+
+        file_put_contents($file, sprintf(
+            '<?xml version="1.0"?><coverage><project><file name="%s/%s"><line num="13" type="stmt" count="2"/><line num="18" type="stmt" count="0"/></file></project></coverage>',
+            PhpStan::root(),
+            self::FIXTURE,
+        ));
+
+        return $file;
+    }
+
+    /** @param array<string, mixed> $override */
+    private function crucible(array $override = []): string
+    {
+        file_put_contents($this->scratch . '/coverage-lines.json', (string) json_encode($override + [
+            'version'    => 2,
+            'tests'      => ['tests/CartTest.php::testAdd' => [self::FIXTURE => [13]]],
+            'executable' => [self::FIXTURE => [13, 18]],
+            'loaded'     => [],
+            'hashes'     => [self::FIXTURE => hash_file('sha256', PhpStan::root() . '/' . self::FIXTURE)],
+        ]));
+
+        return $this->scratch;
+    }
+
+    public function testAMethodNoTestRanIsReportedFromClover(): void
+    {
+        self::assertSame(['Method PHPStanCrucible\Tests\Rules\Data\Cart::clear() is not covered by any test.'], $this->analyse($this->clover()));
+    }
+
+    public function testAMethodNoTestRanIsReportedFromCruciblesCache(): void
+    {
+        self::assertSame(['Method PHPStanCrucible\Tests\Rules\Data\Cart::clear() is not covered by any test.'], $this->analyse($this->crucible()));
+    }
+
+    public function testAFileEditedSinceIsNotJudged(): void
+    {
+        self::assertSame([], $this->analyse($this->crucible(['hashes' => [self::FIXTURE => 'not the hash']])), "Crucible's hash");
+
+        $clover = $this->clover();
+        touch($clover, 1);
+
+        self::assertSame([], $this->analyse($clover), 'a Clover file older than the source');
+    }
+
+    /**
+     * A directory, because PHPStan keeps no result cache for files named
+     * one by one; the second run reads the cache the first one saved.
+     */
+    public function testNewCoverageReachesACachedAnalysis(): void
+    {
+        mkdir($this->scratch . '/src');
+        copy(PhpStan::root() . '/' . self::FIXTURE, $this->scratch . '/src/covered.php');
+
+        $clover = $this->scratch . '/clover.xml';
+        $write  = function (int $count) use ($clover): void {
+            file_put_contents($clover, sprintf(
+                '<?xml version="1.0"?><coverage><project><file name="%s/src/covered.php"><line num="13" type="stmt" count="2"/><line num="18" type="stmt" count="%d"/></file></project></coverage>',
+                $this->scratch,
+                $count,
+            ));
+        };
+
+        $write(0);
+        self::assertCount(1, $this->analyse($clover, $this->scratch . '/src'));
+
+        $write(1);
+        self::assertSame([], $this->analyse($clover, $this->scratch . '/src'), 'the result cache replayed the old coverage');
+    }
+
+    /**
+     * Configured before any test run wrote it: the first analysis has
+     * nothing to say, and the coverage written afterwards is still read,
+     * not replayed from the result cache.
+     */
+    public function testCoverageWrittenAfterTheFirstAnalysisIsRead(): void
+    {
+        mkdir($this->scratch . '/src');
+        copy(PhpStan::root() . '/' . self::FIXTURE, $this->scratch . '/src/covered.php');
+
+        $clover = $this->scratch . '/clover.xml';
+
+        self::assertSame([], $this->analyse($clover, $this->scratch . '/src'));
+
+        file_put_contents($clover, sprintf(
+            '<?xml version="1.0"?><coverage><project><file name="%s/src/covered.php"><line num="13" type="stmt" count="2"/><line num="18" type="stmt" count="0"/></file></project></coverage>',
+            $this->scratch,
+        ));
+
+        self::assertCount(1, $this->analyse($clover, $this->scratch . '/src'), 'the result cache replayed the analysis without coverage');
+    }
+
+    /** The trait's lines are one method, whichever classes use it. */
+    public function testATraitMethodIsReportedOnceUnderTheTraitsName(): void
+    {
+        $fixture = 'tests/Rules/data/shared.php';
+        $clover  = $this->scratch . '/clover.xml';
+
+        file_put_contents($clover, sprintf(
+            '<?xml version="1.0"?><coverage><project><file name="%s/%s"><line num="13" type="stmt" count="0"/></file></project></coverage>',
+            PhpStan::root(),
+            $fixture,
+        ));
+
+        self::assertSame(['Method PHPStanCrucible\Tests\Rules\Data\Clears::clear() is not covered by any test.'], $this->analyse($clover, $fixture));
+    }
+
+    public function testAVersionOneMapIsNoCoverage(): void
+    {
+        self::assertSame([], $this->analyse($this->crucible(['version' => 1])));
+    }
+}
