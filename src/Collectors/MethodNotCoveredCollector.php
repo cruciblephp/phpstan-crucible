@@ -29,7 +29,7 @@ use function range;
  * A trait's method is collected once per class that uses it, under the
  * trait's name, and reported once (MethodNotCoveredRule).
  *
- * @implements Collector<InClassMethodNode, array{string, int}>
+ * @implements Collector<InClassMethodNode, array{string, int, string}>
  */
 final readonly class MethodNotCoveredCollector implements Collector
 {
@@ -41,7 +41,7 @@ final readonly class MethodNotCoveredCollector implements Collector
     }
 
     /**
-     * @return ?array{string, int} the method's name and its line
+     * @return ?array{string, int, string} the method's name, its line, and the file it is declared in
      */
     public function processNode(Node $node, Scope $scope): ?array
     {
@@ -58,7 +58,11 @@ final readonly class MethodNotCoveredCollector implements Collector
             return null;
         }
 
-        $lines = $this->coverage->of($scope->getFile());
+        // A trait's method is analysed in each class that uses it, but its
+        // lines are the trait's file's: judged, and reported, there.
+        $trait = $scope->getTraitReflection();
+        $file  = $trait?->getFileName() ?? $scope->getFile();
+        $lines = $this->coverage->of($file);
 
         if ($lines === null) {
             return null;
@@ -71,8 +75,8 @@ final readonly class MethodNotCoveredCollector implements Collector
             return null;
         }
 
-        $owner = $scope->getTraitReflection() ?? $node->getClassReflection();
+        $owner = $trait ?? $node->getClassReflection();
 
-        return [$owner->getDisplayName() . '::' . $method->name->toString(), $method->getStartLine()];
+        return [$owner->getDisplayName() . '::' . $method->name->toString(), $method->getStartLine(), $file];
     }
 }

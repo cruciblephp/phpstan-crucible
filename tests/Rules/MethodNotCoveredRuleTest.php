@@ -13,6 +13,7 @@ namespace PHPStanCrucible\Tests\Rules;
 use LucianoPereira\Crucible\Framework\TestCase;
 use PHPStanCrucible\Tests\PhpStan;
 
+use function basename;
 use function copy;
 use function file_put_contents;
 use function hash_file;
@@ -168,6 +169,37 @@ final class MethodNotCoveredRuleTest extends TestCase
         ));
 
         self::assertSame(['Method PHPStanCrucible\Tests\Rules\Data\Clears::clear() is not covered by any test.'], $this->analyse($clover, $fixture));
+    }
+
+    /**
+     * A trait in a file of its own is judged by its own file's coverage and
+     * reported there, not by the lines of the class that uses it. Both
+     * methods span lines 9 to 12: the trait's ran, the class's did not.
+     * Found on a real project, where a trait method was reported at the
+     * using class's line.
+     */
+    public function testATraitInItsOwnFileIsJudgedByItsOwnLines(): void
+    {
+        $directory = 'tests/Rules/data/traits';
+        $clover    = $this->scratch . '/clover.xml';
+
+        file_put_contents($clover, sprintf(
+            '<?xml version="1.0"?><coverage><project>'
+            . '<file name="%1$s/%2$s/Ticks.php"><line num="11" type="stmt" count="3"/></file>'
+            . '<file name="%1$s/%2$s/Clock.php"><line num="11" type="stmt" count="0"/></file>'
+            . '</project></coverage>',
+            PhpStan::root(),
+            $directory,
+        ));
+
+        $configuration = PhpStan::configure($this->scratch, sprintf("    crucibleCoverage:\n        path: %s\n", $clover));
+        $found         = [];
+
+        foreach (PhpStan::analyse($configuration, $directory) as $error) {
+            $found[] = [basename($error['file']), $error['line'], $error['message']];
+        }
+
+        self::assertSame([['Clock.php', 9, 'Method PHPStanCrucible\Tests\Rules\Data\Traits\Clock::run() is not covered by any test.']], $found);
     }
 
     public function testAVersionOneMapIsNoCoverage(): void
