@@ -29,6 +29,8 @@ final class ObservedTypes
     /** @var array<string, array<string, string>>|null function => slot => union of what was seen */
     private ?array $functions = null;
 
+    private Status $status = Status::Off;
+
     public readonly ?string $file;
 
     public function __construct(?string $path, string $root)
@@ -39,20 +41,54 @@ final class ObservedTypes
     /** The union of the types the slot was seen holding, or null when it was never seen. */
     public function of(string $function, string $slot): ?string
     {
-        $this->functions ??= $this->file === null || !is_file($this->file) ? [] : $this->load($this->file);
+        return $this->functions()[$function][$slot] ?? null;
+    }
 
-        return $this->functions[$function][$slot] ?? null;
+    /** What these observations can vouch for: off, missing, unreadable, or ready. */
+    public function status(): Status
+    {
+        $this->functions();
+
+        return $this->status;
     }
 
     /**
      * @return array<string, array<string, string>>
      */
-    private function load(string $file): array
+    private function functions(): array
+    {
+        if ($this->functions !== null) {
+            return $this->functions;
+        }
+
+        $this->functions = [];
+
+        if ($this->file === null) {
+            return $this->functions;
+        }
+
+        if (!is_file($this->file)) {
+            $this->status = Status::Missing;
+
+            return $this->functions;
+        }
+
+        $functions       = $this->load($this->file);
+        $this->status    = $functions === null ? Status::Unreadable : Status::Ready;
+        $this->functions = $functions ?? [];
+
+        return $this->functions;
+    }
+
+    /**
+     * @return ?array<string, array<string, string>> null when it is not version 1
+     */
+    private function load(string $file): ?array
     {
         $decoded = json_decode((string) file_get_contents($file), true);
 
         if (!is_array($decoded) || ($decoded['version'] ?? null) !== 1 || !is_array($decoded['functions'] ?? null)) {
-            return [];
+            return null;
         }
 
         $functions = [];

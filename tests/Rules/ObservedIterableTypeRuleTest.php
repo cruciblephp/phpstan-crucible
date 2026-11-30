@@ -72,8 +72,13 @@ final class ObservedIterableTypeRuleTest extends TestCase
         );
     }
 
-    public function testAnotherVersionIsNoObservation(): void
+    /** Another version is no observation, and is said to be, not left silent. */
+    public function testAnotherVersionIsNoObservationAndSaysSo(): void
     {
-        self::assertSame([], $this->analyse((string) json_encode(['version' => 2, 'functions' => []])));
+        $errors = $this->analyse((string) json_encode(['version' => 2, 'functions' => []]));
+
+        self::assertCount(1, $errors);
+        self::assertStringEndsWith('/observed-types.json is not observed types this version of phpstan-crucible reads: unreadable, or a format version it does not know.', $errors[0][0]);
+        self::assertSame('Run crucible --observe-types again with the Crucible this project installs.', $errors[0][1]);
     }
 }

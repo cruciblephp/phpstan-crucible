@@ -36,10 +36,16 @@ final class CoverageSource
     /** @var array<string, array{executable: array<int, true>, executed: array<int, true>}>|null */
     private ?array $files = null;
 
+    private Status $status = Status::Off;
+
+    /** Files the coverage describes that changed since it was written. */
+    private int $stale = 0;
+
     /** The file the coverage was read from, the one the analysis depends on. */
     public readonly ?string $file;
 
-    public function __construct(?string $path, private readonly string $root)
+    /** @param string $root the project's root, PHPStan's working directory */
+    public function __construct(?string $path, public readonly string $root)
     {
         $this->file = Path::dataFile($path, $root, 'coverage-lines.json');
     }
@@ -49,28 +55,63 @@ final class CoverageSource
      */
     public function of(string $absoluteFile): ?array
     {
-        $this->files ??= $this->file === null || !is_file($this->file) ? [] : $this->load($this->file);
-
-        return $this->files[Path::normalise($absoluteFile)] ?? null;
+        return $this->files()[Path::normalise($absoluteFile)] ?? null;
     }
 
-    /**
-     * @return array<string, array{executable: array<int, true>, executed: array<int, true>}>
-     */
-    private function load(string $file): array
+    /** What this coverage can vouch for: off, missing, unreadable, or ready. */
+    public function status(): Status
     {
-        return str_ends_with($file, '.json') ? $this->crucible($file) : $this->clover($file);
+        $this->files();
+
+        return $this->status;
+    }
+
+    /** How many files the coverage describes changed since it was written, so are not judged. */
+    public function staleFiles(): int
+    {
+        $this->files();
+
+        return $this->stale;
     }
 
     /**
      * @return array<string, array{executable: array<int, true>, executed: array<int, true>}>
      */
-    private function crucible(string $file): array
+    private function files(): array
+    {
+        if ($this->files !== null) {
+            return $this->files;
+        }
+
+        $this->files = [];
+
+        if ($this->file === null) {
+            return $this->files;
+        }
+
+        if (!is_file($this->file)) {
+            $this->status = Status::Missing;
+
+            return $this->files;
+        }
+
+        $files = str_ends_with($this->file, '.json') ? $this->crucible($this->file) : $this->clover($this->file);
+
+        $this->status = $files === null ? Status::Unreadable : Status::Ready;
+        $this->files  = $files ?? [];
+
+        return $this->files;
+    }
+
+    /**
+     * @return ?array<string, array{executable: array<int, true>, executed: array<int, true>}> null when it is not version 2
+     */
+    private function crucible(string $file): ?array
     {
         $decoded = json_decode((string) file_get_contents($file), true);
 
         if (!is_array($decoded) || ($decoded['version'] ?? null) !== 2) {
-            return [];
+            return null;
         }
 
         $root   = rtrim(Path::normalise($this->root), '/') . '/';
@@ -80,7 +121,13 @@ final class CoverageSource
         foreach (is_array($decoded['executable'] ?? null) ? $decoded['executable'] : [] as $relative => $lines) {
             $absolute = $root . $relative;
 
-            if (!is_string($relative) || !is_array($lines) || !is_string($hashes[$relative] ?? null) || !is_file($absolute) || hash_file('sha256', $absolute) !== $hashes[$relative]) {
+            if (!is_string($relative) || !is_array($lines) || !is_string($hashes[$relative] ?? null) || !is_file($absolute)) {
+                continue;
+            }
+
+            if (hash_file('sha256', $absolute) !== $hashes[$relative]) {
+                $this->stale++;
+
                 continue;
             }
 
@@ -99,14 +146,14 @@ final class CoverageSource
     }
 
     /**
-     * @return array<string, array{executable: array<int, true>, executed: array<int, true>}>
+     * @return ?array<string, array{executable: array<int, true>, executed: array<int, true>}> null when it is not XML
      */
-    private function clover(string $file): array
+    private function clover(string $file): ?array
     {
         $document = new DOMDocument();
 
         if (@$document->load($file) === false) {
-            return [];
+            return null;
         }
 
         $written = (int) filemtime($file);
@@ -115,7 +162,13 @@ final class CoverageSource
         foreach ($document->getElementsByTagName('file') as $element) {
             $name = $element->getAttribute('name');
 
-            if ($name === '' || !is_file($name) || (int) filemtime($name) > $written) {
+            if ($name === '' || !is_file($name)) {
+                continue;
+            }
+
+            if ((int) filemtime($name) > $written) {
+                $this->stale++;
+
                 continue;
             }
 

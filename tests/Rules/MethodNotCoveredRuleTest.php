@@ -18,6 +18,7 @@ use function file_put_contents;
 use function hash_file;
 use function json_encode;
 use function mkdir;
+use function realpath;
 use function sprintf;
 use function touch;
 
@@ -98,14 +99,23 @@ final class MethodNotCoveredRuleTest extends TestCase
         self::assertSame(['Method PHPStanCrucible\Tests\Rules\Data\Cart::clear() is not covered by any test.'], $this->analyse($this->crucible()));
     }
 
-    public function testAFileEditedSinceIsNotJudged(): void
+    /** Not judged, and counted out loud: the coverage is older than the file. */
+    public function testAFileEditedSinceIsNotJudgedAndIsCounted(): void
     {
-        self::assertSame([], $this->analyse($this->crucible(['hashes' => [self::FIXTURE => 'not the hash']])), "Crucible's hash");
+        self::assertSame(
+            ['1 file changed since the coverage at ' . realpath($this->scratch) . '/coverage-lines.json was written, so its methods are not judged.'],
+            $this->analyse($this->crucible(['hashes' => [self::FIXTURE => 'not the hash']])),
+            "Crucible's hash",
+        );
 
         $clover = $this->clover();
         touch($clover, 1);
 
-        self::assertSame([], $this->analyse($clover), 'a Clover file older than the source');
+        self::assertSame(
+            ['1 file changed since the coverage at ' . realpath($clover) . ' was written, so its methods are not judged.'],
+            $this->analyse($clover),
+            'a Clover file older than the source',
+        );
     }
 
     /**
@@ -134,8 +144,8 @@ final class MethodNotCoveredRuleTest extends TestCase
     }
 
     /**
-     * Configured before any test run wrote it: the first analysis has
-     * nothing to say, and the coverage written afterwards is still read,
+     * Configured before any test run wrote it: the first analysis says the
+     * coverage is missing, and the coverage written afterwards is still read,
      * not replayed from the result cache.
      */
     public function testCoverageWrittenAfterTheFirstAnalysisIsRead(): void
@@ -145,7 +155,7 @@ final class MethodNotCoveredRuleTest extends TestCase
 
         $clover = $this->scratch . '/clover.xml';
 
-        self::assertSame([], $this->analyse($clover, $this->scratch . '/src'));
+        self::assertSame(['No coverage at ' . $clover . ', so the rule that reads it judges nothing.'], $this->analyse($clover, $this->scratch . '/src'));
 
         file_put_contents($clover, sprintf(
             '<?xml version="1.0"?><coverage><project><file name="%s/src/covered.php"><line num="13" type="stmt" count="2"/><line num="18" type="stmt" count="0"/></file></project></coverage>',
@@ -170,8 +180,12 @@ final class MethodNotCoveredRuleTest extends TestCase
         self::assertSame(['Method PHPStanCrucible\Tests\Rules\Data\Clears::clear() is not covered by any test.'], $this->analyse($clover, $fixture));
     }
 
-    public function testAVersionOneMapIsNoCoverage(): void
+    /** A version 1 map is no coverage, and is said to be, not left silent. */
+    public function testAVersionOneMapIsNoCoverageAndSaysSo(): void
     {
-        self::assertSame([], $this->analyse($this->crucible(['version' => 1])));
+        self::assertSame(
+            [realpath($this->scratch) . '/coverage-lines.json is not coverage this version of phpstan-crucible reads: unreadable, or a format version it does not know.'],
+            $this->analyse($this->crucible(['version' => 1])),
+        );
     }
 }

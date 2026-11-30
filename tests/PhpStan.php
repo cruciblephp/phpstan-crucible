@@ -31,6 +31,7 @@ use function proc_close;
 use function proc_open;
 use function rmdir;
 use function sprintf;
+use function str_contains;
 use function str_replace;
 use function stream_get_contents;
 use function sys_get_temp_dir;
@@ -88,11 +89,19 @@ final class PhpStan
 
     /**
      * Writes a configuration that includes the extension, its cache in
-     * `$scratch`, with the parameters given as NEON lines.
+     * `$scratch`, with the parameters given as NEON lines. Each data source a
+     * test does not name is off: this package's own vendor has Crucible, so
+     * `auto` would read a cache no test wrote.
      */
     public static function configure(string $scratch, string $parameters = ''): string
     {
         $file = $scratch . '/phpstan.neon';
+
+        foreach (['crucibleCoverage', 'crucibleObservedTypes', 'crucibleDeclaredNames'] as $source) {
+            if (!str_contains($parameters, $source . ':')) {
+                $parameters .= sprintf("    %s:\n        path: null\n", $source);
+            }
+        }
 
         file_put_contents($file, sprintf("includes:\n    - %s/extension.neon\nparameters:\n    tmpDir: %s/tmp\n%s", self::root(), $scratch, $parameters));
 

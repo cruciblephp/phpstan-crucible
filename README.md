@@ -7,6 +7,21 @@ PHPStan rules for code under test. They need no particular test runner and do no
 | [`sensitiveParameter.logged`](#a-sensitive-parameter-never-reaches-a-log) | your code | any PSR-3 logger |
 | [`coverage.untestedMethod`](#a-method-no-test-covers) | Clover XML, or Crucible's cache | PHPUnit, Pest, Crucible, any runner that writes Clover |
 | [`observedType.iterableValue`](#the-type-an-arrays-docblock-leaves-out) | Crucible's `observed-types.json` | Crucible's `--observe-types` |
+| [`crucible.foreignName`, `crucible.undeclaredName`](#a-name-another-package-owns) | Crucible's `declared-names.json` | Crucible 2 |
+
+## Where the data comes from
+
+Each rule that reads data has a `path`. Its default, `auto`, reads Crucible's cache,
+`.crucible.cache`, when the project has Crucible: its Composer lists `cruciblephp/crucible`, or
+the directory exists. Without Crucible, `auto` is off, as `path: null` is. Any other value names
+the file, or a directory holding it.
+
+A source the rule cannot use is said, once per analysis, never left silent: missing
+(`crucible.dataMissing`), unreadable or of a format version this package does not know
+(`crucible.dataUnreadable`), or coverage older than files it describes (`crucible.coverageStale`).
+PHPStan reports an error only in a file that exists, so a missing source is reported on the
+project's `composer.json`, with the missing path in the message. Only a source turned off is
+silent.
 
 ## Install
 
@@ -60,7 +75,7 @@ How a logger is called is checked by [staabm/phpstan-psr3](https://github.com/st
 
 ## A method no test covers
 
-Point the rule at the coverage your test runner already writes, and every method with executable lines that no test covers is reported:
+With Crucible, `auto` reads its coverage. Otherwise, point the rule at the coverage your test runner already writes, and every method with executable lines that no test covers is reported:
 
 ```yaml
 parameters:
@@ -80,11 +95,11 @@ Method App\Cart::clear() is not covered by any test.
 
 Any runner that writes Clover XML works. Clover counts what the runner credits to each test, so with PHPUnit's and Pest's `#[CoversClass]` a method only another class's tests run is not covered. [Crucible](https://github.com/cruciblephp/crucible) also writes `.crucible.cache/coverage-lines.json` on every `--coverage` run: it records what each test ran, whatever it declares to cover. Point the rule at the directory (`path: .crucible.cache`) to read it. The format is specified in Crucible's [spec/cache-formats.md](https://github.com/cruciblephp/crucible/blob/main/spec/cache-formats.md), so any tool can write it.
 
-A file whose lines may have moved since the coverage was written is left alone, never reported on its old line numbers. Crucible's map records each file's hash; a Clover file older than the source is not trusted for it. Abstract methods and methods with no executable line are not judged. A trait's method is reported once, under the trait's name, however many classes use it.
+A file whose lines may have moved since the coverage was written is not judged, never reported on its old line numbers, and the files left out are counted in one `crucible.coverageStale` error. Crucible's map records each file's hash; a Clover file older than the source is not trusted for it. Abstract methods and methods with no executable line are not judged. A trait's method is reported once, under the trait's name, however many classes use it.
 
 The analysis depends on the coverage file: a new one re-analyses the files it describes, even from PHPStan's result cache, and so does one written after it was configured.
 
-Without `crucibleCoverage.path` the rule does nothing.
+With `crucibleCoverage.path: null`, or `auto` in a project without Crucible, the rule does nothing.
 
 ## The type an array's docblock leaves out
 
@@ -104,7 +119,34 @@ Parameter $rows of App\Report::render() names no value type; the tests passed no
 
 Only a slot PHPStan itself would call untyped is answered: an `array` or `iterable` whose value type no docblock states, the method's own or one it inherits, and only with the types the tests were seen passing or returning. What the tests saw is evidence, not the contract: widen it where the code takes more than the tests send.
 
-Without `crucibleObservedTypes.path` the rule does nothing.
+With `crucibleObservedTypes.path: null`, or `auto` in a project without Crucible, the rule does nothing.
+
+## A name another package owns
+
+Crucible 2 answers PHPUnit's and Mockery's class names only when `crucible.php` declares them,
+and only for vendor code the project cannot edit: a framework's base class, say. Every Crucible
+run writes what is declared to `.crucible.cache/declared-names.json`, with each declaration's map.
+This rule reads it, so an editor running PHPStan shows on the line what `crucible doctor` reports:
+
+```php
+use PHPUnit\Framework\TestCase;   // declared: for vendor code only
+
+\Mockery::mock(Cart::class);      // not declared, and Mockery is not installed
+```
+
+```
+PHPUnit\Framework\TestCase is answered by Crucible for vendor code only (->phpunitCompatibility()).
+💡 Import LucianoPereira\Crucible\Framework\TestCase instead; crucible migrate-names --auto-fix rewrites it.
+🪪 crucible.foreignName
+
+Mockery is answered by Crucible only when crucible.php declares ->mockeryCompatibility().
+💡 Declare ->mockeryCompatibility() for code you cannot edit; your own code imports LucianoPereira\Crucible\Double\Mockery\MockeryApi.
+🪪 crucible.undeclaredName
+```
+
+An undeclared name that an installed package declares is that package's, and is not reported.
+The analysis depends on the file, so a changed declaration re-judges every file. With
+`crucibleDeclaredNames.path: null`, or `auto` in a project without Crucible, the rule does nothing.
 
 ## Development
 

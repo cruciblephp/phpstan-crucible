@@ -1,10 +1,16 @@
 parameters:
     crucibleCoverage:
-        # Crucible's cache directory, its coverage-lines.json, or a Clover XML file; null turns the coverage rule off.
-        path: null
+        # Crucible's cache directory, its coverage-lines.json, or a Clover XML file. `auto` reads
+        # .crucible.cache when the project has Crucible and is off otherwise; null turns the rule off.
+        path: auto
     crucibleObservedTypes:
-        # Crucible's cache directory or its observed-types.json, from `crucible --observe-types`; null turns the rule off.
-        path: null
+        # Crucible's cache directory or its observed-types.json, from `crucible --observe-types`.
+        # `auto` and null as above.
+        path: auto
+    crucibleDeclaredNames:
+        # Crucible's cache directory or its declared-names.json, which every Crucible run writes.
+        # `auto` and null as above.
+        path: auto
 
 parametersSchema:
     crucibleCoverage: structure([
@@ -13,15 +19,24 @@ parametersSchema:
     crucibleObservedTypes: structure([
         path: schema(string(), nullable())
     ])
+    crucibleDeclaredNames: structure([
+        path: schema(string(), nullable())
+    ])
 
 rules:
     - PHPStanCrucible\Rules\SensitiveParameterLoggedRule
     - PHPStanCrucible\Rules\MethodNotCoveredRule
     - PHPStanCrucible\Rules\ObservedIterableTypeRule
+    - PHPStanCrucible\Rules\CrucibleDataRule
+    - PHPStanCrucible\Rules\ForeignNameRule
 
 services:
     -
         class: PHPStanCrucible\Collectors\MethodNotCoveredCollector
+        tags:
+            - phpstan.collector
+    -
+        class: PHPStanCrucible\Collectors\CrucibleDataCollector
         tags:
             - phpstan.collector
     -
@@ -37,4 +52,9 @@ services:
         class: PHPStanCrucible\Coverage\ObservedTypes
         arguments:
             path: %crucibleObservedTypes.path%
+            root: %currentWorkingDirectory%
+    -
+        class: PHPStanCrucible\Coverage\DeclaredNames
+        arguments:
+            path: %crucibleDeclaredNames.path%
             root: %currentWorkingDirectory%
