@@ -41,8 +41,10 @@ final class MethodNotCoveredRule implements Rule
         $reported = [];
         $errors   = [];
 
-        foreach ($node->get(MethodNotCoveredCollector::class) as $file => $methods) {
-            foreach ($methods as [$method, $line]) {
+        foreach ($node->get(MethodNotCoveredCollector::class) as $methods) {
+            // The file the method is declared in: a trait's own, not the
+            // file of each class that uses it.
+            foreach ($methods as [$method, $line, $file]) {
                 if (isset($reported[$file . "\0" . $method])) {
                     continue;
                 }
